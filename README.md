@@ -33,7 +33,7 @@ Before testing the sample, make sure you have:
 
 ### 1. Register an actionable message provider
 
-Register your sender in the [Actionable Messages developer dashboard](https://outlook.office.com/connectors/oam/publish) and copy the generated originator ID. The sample uses this value in both projects:
+Register your sender in the [Actionable Messages developer dashboard](https://aka.ms/ActionableMessagesPortal) and copy the generated originator ID. The sample uses this value in both projects:
 
 - `ActionableMessageOriginatorId` in the function app
 - `GraphMail:OriginatorId` in the mail sender
@@ -120,6 +120,8 @@ When the function runs in Azure, the token validator can derive valid audiences 
 5. Select an existing Function App or create a new one.
 6. Finish the wizard and publish.
 7. In the Azure portal, open the deployed Function App and add the application settings listed above.
+
+Visual Studio publish profiles and associated Azure service dependency files are local to each machine and are not committed. After cloning the repository, use the Publish wizard to configure your own profile.
 
 ### Option 2: Publish with Azure Functions Core Tools
 
