@@ -74,11 +74,16 @@ The function app stores feedback in Azure Table Storage. You can reuse the funct
 
 ## Configure the Azure Function project
 
+The two projects use different local configuration files:
+
+- The Azure Function uses `local.settings.json` when running locally. This is the standard Azure Functions configuration file and is loaded by the Functions host.
+- `FeedbackMailSender` uses `local.appsettings.json`. Its loading order and example are documented in [Configure the mail sender project](#configure-the-mail-sender-project).
+
 The Azure Function reads settings from `local.settings.json` when running locally and from Application Settings when deployed.
 
 ### Local development settings
 
-Use `local.settings.json` for local debugging. A typical file looks like this:
+Use `local.settings.json` in the repository root for local Azure Function debugging. A typical file looks like this:
 
 ```json
 {
@@ -152,13 +157,14 @@ You will place this value in `GraphMail:FunctionKey`.
 
 ## Configure the mail sender project
 
-The sender reads configuration from:
+The sender reads configuration from the following sources, in this order:
 
 1. `FeedbackMailSender/appsettings.json`
 2. `FeedbackMailSender/appsettings.{Environment}.json`
-3. Environment variables
+3. `FeedbackMailSender/local.appsettings.json`
+4. Environment variables
 
-For local testing, keep the defaults in `appsettings.json` and put your real values into `FeedbackMailSender/appsettings.Development.json`.
+For local testing, keep the defaults in `appsettings.json` and put your real values into `FeedbackMailSender/local.appsettings.json`. Set `DOTNET_ENVIRONMENT=Development` only when you also need environment-specific overrides from `appsettings.Development.json`. `local.appsettings.json` is intentionally ignored by Git because it contains local credentials and endpoint values.
 
 Example:
 
