@@ -42,7 +42,6 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
     private const string MetadataAddress = "https://substrate.office.com/sts/common/.well-known/openid-configuration";
  
 	private const string AzureAdIssuerPrefix = "https://sts.windows.net/";
-	private const string DefaultAudiencePath = "api/SubmitFeedback";
 	private readonly ConcurrentDictionary<string, IConfigurationManager<OpenIdConnectConfiguration>> _configurationManagers;
 	private readonly string[] _validAudiences;
 	private readonly string[] _validIssuers;
@@ -59,7 +58,7 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
 	{
 		_logger = logger ?? throw new ArgumentNullException(nameof(logger));
 		_validAudiences = ResolveAudiences(configuration) ?? throw new InvalidOperationException(
-			"Actionable Message audience configuration is missing. Set 'ActionableMessageAudience' or 'ActionableMessageAudiences', or configure WEBSITE_HOSTNAME.");
+			"Actionable Message audience configuration is missing. Set 'ActionableMessageAudience' or 'ActionableMessageAudiences' to the registered App ID URI.");
 		_allowedTenantIds = ResolveTenantIds(configuration);
 		_validIssuers = ResolveIssuers(configuration);
 		_configurationSnapshot = CaptureConfigurationSnapshot(configuration);
@@ -148,6 +147,7 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
 			ValidateIssuer = true,
 			ValidAudiences = _validAudiences,
 			ValidateAudience = true,
+			IgnoreTrailingSlashWhenValidatingAudience = false,
 			IssuerSigningKeys = configuration.SigningKeys,
 			ValidateIssuerSigningKey = true,
 			ValidateLifetime = true,
@@ -195,7 +195,7 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
     }
 
 	/// <summary>
-	/// Builds the list of acceptable audiences from explicit configuration or the Functions host name.
+	/// Builds the list of acceptable audiences from explicit configuration.
 	/// </summary>
  private static string[]? ResolveAudiences(IConfiguration configuration)
 	{
@@ -211,8 +211,7 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
 			}
 		}
 
-		string[]? explicitAudiences = ParseList(configuration["ActionableMessageAudiences"]) ??
-			ParseList(configuration["ActionableMessageAudience"]);
+		string[]? explicitAudiences = ParseList(configuration["ActionableMessageAudiences"]);
 		if (explicitAudiences is { Length: > 0 })
 		{
 			rawAudiences.AddRange(explicitAudiences);
@@ -220,17 +219,15 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
 
 		if (rawAudiences.Count == 0)
 		{
-			string[]? hostAudiences = ResolveHostBasedAudiences(configuration);
-			if (hostAudiences is null)
+			string[]? singleAudience = ParseList(configuration["ActionableMessageAudience"]);
+			if (singleAudience is { Length: > 0 })
 			{
-				return null;
+				rawAudiences.AddRange(singleAudience);
 			}
-
-			rawAudiences.AddRange(hostAudiences);
 		}
 
-		string[] normalizedAudiences = NormalizeAudiences(rawAudiences);
-		return normalizedAudiences.Length == 0 ? null : normalizedAudiences;
+		string[] audiences = ValidateAudiences(rawAudiences);
+		return audiences.Length == 0 ? null : audiences;
 	}
 
     /// <summary>
@@ -460,20 +457,6 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
 	}
 
 	/// <summary>
-	/// Removes non-essential URI components to compare audiences consistently.
-	/// </summary>
-	private static string NormalizeAudience(Uri uri)
-	{
-		var builder = new UriBuilder(uri)
-		{
-			Fragment = string.Empty,
-			Query = string.Empty
-		};
-
-		return builder.Uri.ToString().TrimEnd('/');
-	}
-
-	/// <summary>
 	/// Ensures issuer strings are trimmed and end with a trailing slash.
 	/// </summary>
 	private static string NormalizeIssuer(string issuer)
@@ -490,11 +473,11 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
 		: raw.Split(new[] { ';', ',', ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
 	/// <summary>
-	/// Validates and normalizes audience URIs while ensuring https/api schemes and variant forms are included.
+	/// Validates configured audience URIs without adding or changing audience values.
 	/// </summary>
-    private static string[] NormalizeAudiences(IEnumerable<string> rawAudiences)
+	private static string[] ValidateAudiences(IEnumerable<string> rawAudiences)
 	{
-		HashSet<string> audiences = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		HashSet<string> audiences = new HashSet<string>(StringComparer.Ordinal);
 
 		foreach (string raw in rawAudiences)
 		{
@@ -503,81 +486,20 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
 				continue;
 			}
 
-          if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out Uri uri))
+			string audience = raw.Trim();
+			if (!Uri.TryCreate(audience, UriKind.Absolute, out Uri? uri))
 			{
 				throw new InvalidOperationException($"Actionable Message audience '{raw}' is not a valid absolute URL.");
 			}
 
-            bool isHttps = Uri.UriSchemeHttps.Equals(uri.Scheme, StringComparison.OrdinalIgnoreCase);
+			bool isHttps = Uri.UriSchemeHttps.Equals(uri.Scheme, StringComparison.OrdinalIgnoreCase);
 			bool isApiScheme = "api".Equals(uri.Scheme, StringComparison.OrdinalIgnoreCase);
 			if (!isHttps && !isApiScheme)
 			{
 				throw new InvalidOperationException($"Actionable Message audience '{raw}' must use an HTTPS or api:// URL.");
 			}
 
-			AddAudienceVariants(audiences, uri);
-
-         UriBuilder authorityBuilder = new UriBuilder(uri.Scheme, uri.Host, uri.IsDefaultPort ? -1 : uri.Port);
-			AddAudienceVariants(audiences, authorityBuilder.Uri);
-		}
-
-		return audiences.ToArray();
-	}
-
-	/// <summary>
-	/// Adds both full URIs and authority-only variants for comparison flexibility.
-	/// </summary>
- private static void AddAudienceVariants(HashSet<string> audiences, Uri uri)
-	{
-		string normalizedAudience = NormalizeAudience(uri);
-		AddAudienceVariants(audiences, normalizedAudience);
-	}
-
-	private static void AddAudienceVariants(HashSet<string> audiences, string? normalizedAudience)
-	{
-		if (string.IsNullOrWhiteSpace(normalizedAudience))
-		{
-			return;
-		}
-
-		audiences.Add(normalizedAudience);
-
-		if (!normalizedAudience.EndsWith("/", StringComparison.Ordinal))
-		{
-			audiences.Add(normalizedAudience + "/");
-		}
-	}
-
-	/// <summary>
-	/// Derives default audiences based on the hosting environment when explicit settings are absent.
-	/// </summary>
-    private static string[]? ResolveHostBasedAudiences(IConfiguration configuration)
-	{
-		string? hostName = configuration["WEBSITE_HOSTNAME"];
-		if (string.IsNullOrWhiteSpace(hostName))
-		{
-			return null;
-		}
-
-        string scheme = string.IsNullOrWhiteSpace(configuration["ActionableMessageAudienceScheme"])
-			? "https"
-			: configuration["ActionableMessageAudienceScheme"]!.Trim();
-     string pathSetting = string.IsNullOrWhiteSpace(configuration["ActionableMessageAudiencePath"])
-			? DefaultAudiencePath
-			: configuration["ActionableMessageAudiencePath"]!.Trim();
-
-     List<string> audiences = new List<string>();
-		UriBuilder baseBuilder = new UriBuilder(scheme, hostName);
-		audiences.Add(baseBuilder.Uri.ToString());
-
-     string normalizedPath = pathSetting.Trim('/');
-		if (!string.IsNullOrWhiteSpace(normalizedPath))
-		{
-           UriBuilder pathBuilder = new UriBuilder(baseBuilder.Uri)
-			{
-				Path = normalizedPath
-			};
-			audiences.Add(pathBuilder.Uri.ToString());
+			audiences.Add(audience);
 		}
 
 		return audiences.ToArray();
@@ -605,8 +527,6 @@ public sealed class ActionableMessageTokenValidator : IActionableMessageTokenVal
 		{
 			"ActionableMessageAudiences",
 			"ActionableMessageAudience",
-			"ActionableMessageAudienceScheme",
-			"ActionableMessageAudiencePath",
 			"ActionableMessageIssuer",
 			"ActionableMessageIssuers",
 			"ActionableMessageTenantId",

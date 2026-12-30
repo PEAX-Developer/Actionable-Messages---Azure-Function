@@ -40,11 +40,13 @@ Register your sender in the [Actionable Messages developer dashboard](https://ak
 
 If the originator ID in the card does not match the function configuration, submissions are rejected.
 
-### 2. Enable EntraId authentication for the provider
+### 2. Enable Microsoft Entra ID authentication for the provider
 
-You can use the same application registration for validating the actionable message tokens in the function app and for sending mail in the console app, or you can create separate registrations for each.
+You can use the same application registration for validating actionable message tokens in the function app and for sending mail in the console app, or you can create separate registrations for each.
 
-Complete the steps described in (Enable Microsoft Entra ID token for Actionable Messages)[https://learn.microsoft.com/en-us/outlook/actionable-messages/enable-entra-token-for-actionable-messages].  If these steps are incorrect or incomplete, you will see client errors when attempting to click the action button and no request will reach the Azure function.
+Follow [Enable Microsoft Entra ID token for Actionable Messages](https://learn.microsoft.com/en-us/outlook/actionable-messages/enable-entra-token-for-actionable-messages). Register or migrate the provider, copy its generated **AppIdUri**, and configure that exact URI under **Expose an API** in the Entra app registration. Add a scope and preauthorize the Actions app as described in the guide. Grant tenant admin consent when required. Configure the same AppIdUri as the function's `ActionableMessageAudiences` setting below.
+
+The AppIdUri is unique to the provider registration and typically has the form `api://auth-am-<provider-guid>/<app-guid>`. It is not the function's URL. The general [Actionable Messages security requirements](https://learn.microsoft.com/en-us/outlook/actionable-messages/security-requirements#verifying-that-requests-come-from-microsoft) describe a base URL audience for legacy tokens; use the Entra token guidance for current registrations. If provider setup is incomplete, a client error may occur before a request reaches the function.
 
 ### 3. Add permissions to send mail
 
@@ -88,7 +90,7 @@ Use `local.settings.json` for local debugging. A typical file looks like this:
     "FeedbackTableName": "feedback",
     "ActionableMessageOriginatorId": "<originator-guid>",
     "ActionableMessageTenantId": "<microsoft-365-tenant-guid>",
-    "ActionableMessageAudiences": "https://localhost:7071"
+    "ActionableMessageAudiences": "api://auth-am-<provider-guid>/<app-guid>"
   }
 }
 ```
@@ -105,9 +107,11 @@ After deployment, add these settings to the function app in Azure:
 | `FeedbackTableName` | No | Table name for saved feedback. Default is `feedback`. |
 | `ActionableMessageOriginatorId` | Yes | Originator ID that matches the adaptive card payload. |
 | `ActionableMessageTenantId` | Recommended | Restricts accepted actionable message tokens to a tenant. |
-| `ActionableMessageAudiences` | Optional | Explicit audience list. Useful for local testing or custom host names. |
+| `ActionableMessageAudiences` | Yes | Exact AppIdUri generated for the Actionable Messages provider and configured in the Entra app registration. |
 
-When the function runs in Azure, the token validator can derive valid audiences from `WEBSITE_HOSTNAME`. If you use the default Azure Functions host name, you can usually leave `ActionableMessageAudiences` unset after deployment.
+Set `ActionableMessageAudiences` in both local and Azure configuration, even when using the default Azure Functions host name. To accept multiple registrations, provide their exact AppIdUri values separated by commas, semicolons, or whitespace. The singular `ActionableMessageAudience` setting is also supported as an alternative when the plural setting is absent. Only explicitly configured audiences are accepted, with case and trailing slashes significant; no host, path, or slash variants are added. The validator fails if no audience is configured.
+
+**Migration:** Deployments previously relying on `WEBSITE_HOSTNAME`, `ActionableMessageAudienceScheme`, `ActionableMessageAudiencePath`, or automatically generated URI variants must explicitly configure every intended audience before deploying this version. Remove entries for registrations you no longer trust.
 
 ## Deploy the Azure Function to Azure
 
@@ -231,6 +235,7 @@ For a full end-to-end Outlook test, deploy the function to Azure first.
 
 - If the card renders but submit fails, verify `GraphMail:FunctionKey` and the deployed function URLs.
 - If submit returns unauthorized, verify `ActionableMessageOriginatorId`, `GraphMail:OriginatorId`, and the tenant settings.
+- If audience validation fails, compare the token's logged `TokenAudiences` with the exact registered AppIdUri and `ActionableMessageAudiences`. Token claims logged before validation are untrusted; do not allow an audience based on the log alone.
 - If the sender cannot send mail, verify the Microsoft Graph permission model and admin consent.
 - If the card does not light up in Outlook, verify that the mailbox, client, and originator registration support actionable messages.
 - If feedback is not stored, verify `FeedbackStorageConnection` and confirm the storage account allows table operations.
