@@ -6,8 +6,8 @@ The solution contains two projects:
 
 | Project | Purpose |
 | --- | --- |
-| `FeedbackSample` | .NET 8 isolated Azure Functions app that validates actionable message tokens and stores feedback in Azure Table Storage. |
-| `FeedbackMailSender` | .NET 8 console app that sends the actionable email through Microsoft Graph. |
+| `FeedbackSample` | .NET 11 isolated Azure Functions app that validates actionable message tokens and stores feedback in Azure Table Storage. |
+| `FeedbackMailSender` | .NET 11 console app that sends the actionable email through Microsoft Graph. |
 
 ## How the sample works
 
@@ -21,7 +21,7 @@ The solution contains two projects:
 
 Before testing the sample, make sure you have:
 
-- .NET 8 SDK
+- .NET 11 SDK
 - Visual Studio 2022/2026 with the Azure development workload, or Azure Functions Core Tools
 - An Azure subscription
 - A Microsoft 365 tenant with mailboxes that can receive Outlook Actionable Messages
@@ -67,7 +67,7 @@ Create these Azure resources before deploying the function app:
 
 1. A resource group
 2. A storage account
-3. An Azure Function App configured for `.NET 8 (Isolated)`
+3. An Azure Function App configured for `.NET 11 (Isolated)`
 4. Application Insights (optional but recommended)
 
 The function app stores feedback in Azure Table Storage. You can reuse the function app storage account or point `FeedbackStorageConnection` to a different storage account.
