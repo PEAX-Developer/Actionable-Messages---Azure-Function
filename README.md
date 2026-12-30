@@ -29,38 +29,6 @@ Before testing the sample, make sure you have:
 - A Microsoft Entra app registration that can call Microsoft Graph
 - An Outlook Actionable Messages originator ID
 
-## Required external setup
-
-### 1. Register an actionable message provider
-
-Register your sender in the [Actionable Messages developer dashboard](https://aka.ms/ActionableMessagesPortal) and copy the generated originator ID. The sample uses this value in both projects:
-
-- `ActionableMessageOriginatorId` in the function app
-- `GraphMail:OriginatorId` in the mail sender
-
-If the originator ID in the card does not match the function configuration, submissions are rejected.
-
-### 2. Enable Microsoft Entra ID authentication for the provider
-
-You can use the same application registration for validating actionable message tokens in the function app and for sending mail in the console app, or you can create separate registrations for each.
-
-Follow [Enable Microsoft Entra ID token for Actionable Messages](https://learn.microsoft.com/en-us/outlook/actionable-messages/enable-entra-token-for-actionable-messages). Register or migrate the provider, copy its generated **AppIdUri**, and configure that exact URI under **Expose an API** in the Entra app registration. Add a scope and preauthorize the Actions app as described in the guide. Grant tenant admin consent when required. Configure the same AppIdUri as the function's `ActionableMessageAudiences` setting below.
-
-The AppIdUri is unique to the provider registration and typically has the form `api://auth-am-<provider-guid>/<app-guid>`. It is not the function's URL. The general [Actionable Messages security requirements](https://learn.microsoft.com/en-us/outlook/actionable-messages/security-requirements#verifying-that-requests-come-from-microsoft) describe a base URL audience for legacy tokens; use the Entra token guidance for current registrations. If provider setup is incomplete, a client error may occur before a request reaches the function.
-
-### 3. Add permissions to send mail
-
-To be able to send the actionable message, the mail sender application registration needs the `Mail.Send` permission. You can use either of these flows:
-
-- `Delegated` - recommended for first-time testing. The console app uses device code flow and sends mail as the signed-in user. Grant delegated `Mail.Send`.
-- `Application` - the console app uses client credentials and sends mail as `GraphMail:SenderUserId`. Grant application `Mail.Send` and provide a client secret.
-
-Record these values:
-
-- Tenant ID
-- Client ID
-- Client secret if you plan to use `Application` auth mode
-
 ## Azure resources to create
 
 Create these Azure resources before deploying the function app:
@@ -102,7 +70,7 @@ Use `local.settings.json` in the repository root for local Azure Function debugg
 
 ### Azure application settings
 
-After deployment, add these settings to the function app in Azure:
+The deployed Function App needs these settings. Configure the runtime and storage settings when deploying; after provider registration, set the originator ID and AppIdUri supplied by the registration in `ActionableMessageOriginatorId` and `ActionableMessageAudiences`. Do not test submissions until all required settings are present:
 
 | Setting | Required | Description |
 | --- | --- | --- |
@@ -116,8 +84,6 @@ After deployment, add these settings to the function app in Azure:
 
 Set `ActionableMessageAudiences` in both local and Azure configuration, even when using the default Azure Functions host name. To accept multiple registrations, provide their exact AppIdUri values separated by commas, semicolons, or whitespace. The singular `ActionableMessageAudience` setting is also supported as an alternative when the plural setting is absent. Only explicitly configured audiences are accepted, with case and trailing slashes significant; no host, path, or slash variants are added. The validator fails if no audience is configured.
 
-**Migration:** Deployments previously relying on `WEBSITE_HOSTNAME`, `ActionableMessageAudienceScheme`, `ActionableMessageAudiencePath`, or automatically generated URI variants must explicitly configure every intended audience before deploying this version. Remove entries for registrations you no longer trust.
-
 ## Deploy the Azure Function to Azure
 
 ### Option 1: Publish from Visual Studio
@@ -128,7 +94,7 @@ Set `ActionableMessageAudiences` in both local and Azure configuration, even whe
 4. Choose **Azure** > **Azure Function App (Windows)**.
 5. Select an existing Function App or create a new one.
 6. Finish the wizard and publish.
-7. In the Azure portal, open the deployed Function App and add the application settings listed above.
+7. In the Azure portal, configure the Function App's runtime and storage settings. After registering the Actionable Messages provider, add the provider-specific settings listed above and restart the app.
 
 Visual Studio publish profiles and associated Azure service dependency files are local to each machine and are not committed. After cloning the repository, use the Publish wizard to configure your own profile.
 
@@ -140,7 +106,41 @@ From the repository root, run:
 func azure functionapp publish <your-function-app-name>
 ```
 
-After publishing, add the required application settings in the Azure portal and restart the function app.
+After publishing, the Function App has a public endpoint that you can use when registering the Actionable Messages provider. Complete the provider registration below, then add the required application settings in the Azure portal and restart the function app before testing submissions.
+
+## Required external setup
+
+Perform this setup after creating and deploying the Azure Function, so you can provide its public endpoint as the Actionable Messages provider's Target URL.
+
+### 1. Register an actionable message provider
+
+Register your sender in the [Actionable Messages developer dashboard](https://aka.ms/ActionableMessagesPortal). Set the provider's **Target URL** to the deployed `SubmitFeedback` endpoint, for example `https://<your-function-app>.azurewebsites.net/api/SubmitFeedback`, then copy the generated originator ID. The sample uses this value in both projects:
+
+- `ActionableMessageOriginatorId` in the function app
+- `GraphMail:OriginatorId` in the mail sender
+
+If the originator ID in the card does not match the function configuration, submissions are rejected.
+
+### 2. Enable Microsoft Entra ID authentication for the provider
+
+You can use the same application registration for validating actionable message tokens in the function app and for sending mail in the console app, or you can create separate registrations for each.
+
+Follow [Enable Microsoft Entra ID token for Actionable Messages](https://learn.microsoft.com/en-us/outlook/actionable-messages/enable-entra-token-for-actionable-messages). Register or migrate the provider, copy its generated **AppIdUri**, and configure that exact URI under **Expose an API** in the Entra app registration. Add a scope and preauthorize the Actions app as described in the guide. Grant tenant admin consent when required. Configure the same AppIdUri as the function's `ActionableMessageAudiences` setting above.
+
+The AppIdUri is unique to the provider registration and typically has the form `api://auth-am-<provider-guid>/<app-guid>`. It is not the function's URL. The general [Actionable Messages security requirements](https://learn.microsoft.com/en-us/outlook/actionable-messages/security-requirements#verifying-that-requests-come-from-microsoft) describe a base URL audience for legacy tokens; use the Entra token guidance for current registrations. If provider setup is incomplete, a client error may occur before a request reaches the function.
+
+### 3. Add permissions to send mail
+
+To be able to send the actionable message, the mail sender application registration needs the `Mail.Send` permission. You can use either of these flows:
+
+- `Delegated` - recommended for first-time testing. The console app uses device code flow and sends mail as the signed-in user. Grant delegated `Mail.Send`.
+- `Application` - the console app uses client credentials and sends mail as `GraphMail:SenderUserId`. Grant application `Mail.Send` and provide a client secret.
+
+Record these values:
+
+- Tenant ID
+- Client ID
+- Client secret if you plan to use `Application` auth mode
 
 ### Get the function key
 
