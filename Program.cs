@@ -11,6 +11,7 @@
  * */
 
 using Azure.Data.Tables;
+using Azure.Identity;
 using FeedbackSample.Security;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Configuration;
@@ -32,12 +33,25 @@ internal class Program
 
                 services.AddSingleton(sp =>
                 {
-                    var configuration = sp.GetRequiredService<IConfiguration>();
-                    var connectionString = configuration["FeedbackStorageConnection"] ?? configuration["AzureWebJobsStorage"];
+                    IConfiguration configuration = sp.GetRequiredService<IConfiguration>();
+                    string? tableServiceUri = configuration["FeedbackTableServiceUri"];
 
+                    if (!string.IsNullOrWhiteSpace(tableServiceUri))
+                    {
+                        string? clientId = configuration["FeedbackStorageClientId"];
+                        if (string.IsNullOrWhiteSpace(clientId))
+                        {
+                            throw new InvalidOperationException("FeedbackStorageClientId is required with FeedbackTableServiceUri.");
+                        }
+
+                        ManagedIdentityCredential credential = new(ManagedIdentityId.FromUserAssignedClientId(clientId));
+                        return new TableServiceClient(new Uri(tableServiceUri), credential);
+                    }
+
+                    string? connectionString = configuration["FeedbackStorageConnection"] ?? configuration["AzureWebJobsStorage"];
                     if (string.IsNullOrWhiteSpace(connectionString))
                     {
-                        throw new InvalidOperationException("Feedback storage connection is not configured.");
+                        throw new InvalidOperationException("Feedback storage is not configured.");
                     }
 
                     return new TableServiceClient(connectionString);

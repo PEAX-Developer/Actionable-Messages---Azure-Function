@@ -149,7 +149,16 @@ namespace FeedbackSample
 				catch (RequestFailedException ex) when (ex.Status == (int)HttpStatusCode.Conflict)
 				{
 					_logger.LogInformation("Duplicate feedback ignored for card {CardId} from sender {Sender}.", cardId, sender ?? "<unknown>");
-					return await CreateCardResponse(req, HttpStatusCode.OK, CreateFeedbackReceivedCard(_expectedOriginatorId), "Feedback already received.").ConfigureAwait(false);
+					try
+					{
+						Response<FeedbackEntity> existingFeedback = await _tableClient.GetEntityAsync<FeedbackEntity>("Feedback", cardId).ConfigureAwait(false);
+						return await CreateCardResponse(req, HttpStatusCode.OK, CreateFeedbackReceivedCard(_expectedOriginatorId, existingFeedback.Value), "Feedback already received.").ConfigureAwait(false);
+					}
+					catch (RequestFailedException readException)
+					{
+						_logger.LogError(readException, "Storage failure while reading existing feedback for card {CardId} during {FunctionName} invocation {InvocationId}.", cardId, functionName, invocationId);
+						return await CreateJsonResponse(req, HttpStatusCode.InternalServerError, new { error = "An unexpected storage error occurred while reading the feedback." }).ConfigureAwait(false);
+					}
 				}
 				catch (RequestFailedException ex)
 				{
@@ -164,7 +173,7 @@ namespace FeedbackSample
 
 				_logger.LogInformation("Stored feedback for card {CardId} from {User} (sender {Sender}).", cardId, submittingUser ?? "unknown", sender ?? "unknown");
 
-				return await CreateCardResponse(req, HttpStatusCode.OK, CreateFeedbackReceivedCard(_expectedOriginatorId), "Thank you for your feedback.").ConfigureAwait(false);
+				return await CreateCardResponse(req, HttpStatusCode.OK, CreateFeedbackReceivedCard(_expectedOriginatorId, entity), "Thank you for your feedback.").ConfigureAwait(false);
 			}
 			catch (Exception ex)
 			{
@@ -249,7 +258,7 @@ namespace FeedbackSample
 					}
 
 					_logger.LogInformation("Card {CardId} already has feedback. Returning thank-you card.", cardId);
-					return await CreateCardResponse(req, HttpStatusCode.OK, CreateFeedbackReceivedCard(_expectedOriginatorId), "Feedback already received.").ConfigureAwait(false);
+					return await CreateCardResponse(req, HttpStatusCode.OK, CreateFeedbackReceivedCard(_expectedOriginatorId, entityResponse.Value!), "Feedback already received.").ConfigureAwait(false);
 				}
 				catch (RequestFailedException ex)
 				{
@@ -394,9 +403,9 @@ namespace FeedbackSample
 		}
 
 		/// <summary>
-		/// Generates a simple thank-you adaptive card payload, optionally stamped with the originator id.
+		/// Generates a thank-you card showing the feedback saved for the message.
 		/// </summary>
-		private static AdaptiveCardResponse CreateFeedbackReceivedCard(string? originatorId) => new()
+		private static AdaptiveCardResponse CreateFeedbackReceivedCard(string? originatorId, FeedbackEntity feedback) => new()
 		{
 			Body = new object[]
 			{
@@ -406,6 +415,25 @@ namespace FeedbackSample
 					text = "Thank you for your feedback.",
 					wrap = true,
 					weight = "Bolder"
+				},
+				new
+				{
+					type = "TextBlock",
+					text = $"Rating: {feedback.Rating}",
+					wrap = true
+				},
+				new
+				{
+					type = "TextBlock",
+					text = "Comment:",
+					wrap = true,
+					weight = "Bolder"
+				},
+				new
+				{
+					type = "TextBlock",
+					text = feedback.Comment ?? "No comment provided.",
+					wrap = true
 				}
 			},
 			FallbackText = "Thank you for your feedback.",

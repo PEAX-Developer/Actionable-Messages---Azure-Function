@@ -38,7 +38,7 @@ Create these Azure resources before deploying the function app:
 3. An Azure Function App configured for `.NET 11 (Isolated)`
 4. Application Insights (optional but recommended)
 
-The function app stores feedback in Azure Table Storage. You can reuse the function app storage account or point `FeedbackStorageConnection` to a different storage account.
+The function app stores feedback in Azure Table Storage. You can reuse the function app storage account or use a different one, set by `FeedbackTableServiceUri` (managed identity) or `FeedbackStorageConnection` (connection string).
 
 ## Configure the Azure Function project
 
@@ -74,15 +74,36 @@ The deployed Function App needs these settings. Configure the runtime and storag
 
 | Setting | Required | Description |
 | --- | --- | --- |
-| `AzureWebJobsStorage` | Yes | Storage connection used by Azure Functions runtime. |
+| `AzureWebJobsStorage` | Without managed identity | Storage connection string used by the Azure Functions runtime. |
 | `FUNCTIONS_WORKER_RUNTIME` | Yes | Must be `dotnet-isolated`. |
-| `FeedbackStorageConnection` | Yes | Storage connection used for Azure Table Storage feedback records. |
+| `FeedbackStorageConnection` | Without managed identity | Storage connection string for feedback records. Falls back to `AzureWebJobsStorage`. |
+| `FeedbackTableServiceUri` | With managed identity | Table endpoint, for example `https://<account>.table.core.windows.net`. Takes precedence over connection strings. |
+| `FeedbackStorageClientId` | With `FeedbackTableServiceUri` | Client ID of the user-assigned managed identity used for table access. |
 | `FeedbackTableName` | No | Table name for saved feedback. Default is `feedback`. |
 | `ActionableMessageOriginatorId` | Yes | Originator ID that matches the adaptive card payload. |
 | `ActionableMessageTenantId` | Recommended | Restricts accepted actionable message tokens to a tenant. |
 | `ActionableMessageAudiences` | Yes | Exact AppIdUri generated for the Actionable Messages provider and configured in the Entra app registration. |
 
 Set `ActionableMessageAudiences` in both local and Azure configuration, even when using the default Azure Functions host name. To accept multiple registrations, provide their exact AppIdUri values separated by commas, semicolons, or whitespace. The singular `ActionableMessageAudience` setting is also supported as an alternative when the plural setting is absent. Only explicitly configured audiences are accepted, with case and trailing slashes significant; no host, path, or slash variants are added. The validator fails if no audience is configured.
+
+### Use a managed identity for storage
+
+If shared key access is disabled on the storage account, use a user-assigned managed identity instead of connection strings:
+
+1. Attach the identity to the Function App.
+2. Grant it **Storage Blob Data Owner** (host and deployment storage) and **Storage Table Data Contributor** (feedback table) on the storage account.
+3. In the Function App's **Deployment settings**, if available for your hosting plan, set storage authentication to the user-assigned identity.
+4. Add these application settings, then remove `AzureWebJobsStorage`, `FeedbackStorageConnection`, and any deployment storage connection string setting:
+
+| Setting | Value |
+| --- | --- |
+| `AzureWebJobsStorage__accountName` | Storage account name |
+| `AzureWebJobsStorage__credential` | `managedidentity` |
+| `AzureWebJobsStorage__clientId` | Identity client ID |
+| `FeedbackTableServiceUri` | `https://<account>.table.core.windows.net` |
+| `FeedbackStorageClientId` | Identity client ID |
+
+A managed identity doesn't bypass storage network restrictions. For private storage setup and publishing, see [PublishingReadme.md](PublishingReadme.md).
 
 ## Deploy the Azure Function to Azure
 
@@ -220,8 +241,9 @@ What to expect:
 1. Open the email in Outlook.
 2. Confirm that the adaptive card renders.
 3. Choose a rating, optionally add a comment, and submit.
-4. Verify that the card changes to the thank-you state.
-5. Check Azure Table Storage for the saved feedback record.
+4. Verify that the thank-you card shows the saved rating and comment (or indicates that no comment was provided).
+5. Reopen or refresh the message and verify that the same feedback appears. Duplicate submissions retain the original feedback.
+6. Check Azure Table Storage for the saved feedback record.
 
 The function writes feedback to the table named by `FeedbackTableName`.
 
@@ -244,4 +266,4 @@ For a full end-to-end Outlook test, deploy the function to Azure first.
 - If audience validation fails, compare the token's logged `TokenAudiences` with the exact registered AppIdUri and `ActionableMessageAudiences`. Token claims logged before validation are untrusted; do not allow an audience based on the log alone.
 - If the sender cannot send mail, verify the Microsoft Graph permission model and admin consent.
 - If the card does not light up in Outlook, verify that the mailbox, client, and originator registration support actionable messages.
-- If feedback is not stored, verify `FeedbackStorageConnection` and confirm the storage account allows table operations.
+- If feedback is not stored, verify `FeedbackTableServiceUri` and the identity's role assignments, or `FeedbackStorageConnection`, and confirm the storage account allows table operations.
